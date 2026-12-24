@@ -104,7 +104,7 @@ public class ShadowStrike : MonoBehaviour
     float missionTime, timeLimit;
     bool ads, crouching;
     float slideTimer, footTimer, damageFlash; public float bannerTimer;
-    Vector3 lastMouse; bool lastMouseInit;
+    Vector3 lastMouse; bool lastMouseInit; string lastError = "";
     string banner = "", objectiveText = "";
     public List<Soldier> enemies = new List<Soldier>();
     int toSpawn; float spawnTimer;
@@ -138,9 +138,18 @@ public class ShadowStrike : MonoBehaviour
         QualitySettings.antiAliasing = new[] { 0, 2, 4, 8 }[quality];
     }
 
+    static Shader cachedShader;
     public Material Mat(Color c, float em = 0f)
     {
-        var m = new Material(Shader.Find("Standard"));
+        if (!cachedShader)
+        {
+            cachedShader = Shader.Find("Standard")
+                ?? Shader.Find("Universal Render Pipeline/Lit")
+                ?? Shader.Find("Legacy Shaders/Diffuse")
+                ?? Shader.Find("Unlit/Color")
+                ?? Shader.Find("Sprites/Default");
+        }
+        var m = new Material(cachedShader);
         m.color = c;
         if (em > 0f) { m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", c * em); }
         return m;
@@ -1067,8 +1076,22 @@ public class ShadowStrike : MonoBehaviour
             (mode == Mode.Survival ? "Endless waves" : "Hostiles: " + enemyCount)
             + "\nDifficulty: " + DiffNames[difficulty] + "   Weapon: " + weapons[curWeapon].name,
             Style(0.03f, new Color(0.85f, 0.9f, 1f)));
-        if (Btn(new Rect(w * 0.36f, h * 0.64f, w * 0.28f, h * 0.13f), "▶  DEPLOY", 0.045f))
-            StartMission();
+        var deployRect = new Rect(w * 0.36f, h * 0.64f, w * 0.28f, h * 0.13f);
+        bool deployTapped = Btn(deployRect, "▶  DEPLOY", 0.045f);
+        // touch fallback: some devices drop OnGUI button taps
+        foreach (var t in Input.touches)
+            if (t.phase == TouchPhase.Ended)
+            {
+                var tp = new Vector2(t.position.x, h - t.position.y);
+                if (deployRect.Contains(tp)) deployTapped = true;
+            }
+        if (deployTapped)
+        {
+            try { StartMission(); }
+            catch (System.Exception ex) { lastError = ex.GetType().Name + ": " + ex.Message; Debug.LogException(ex); }
+        }
+        if (lastError.Length > 0)
+            GUI.Label(new Rect(w * 0.1f, h * 0.82f, w * 0.8f, h * 0.1f), lastError, Style(0.026f, Color.red));
         if (Btn(new Rect(w * 0.22f, h * 0.64f, w * 0.12f, h * 0.13f), "←", 0.045f))
             screen = mode == Mode.Campaign ? UiScreen.Missions : UiScreen.Modes;
     }
